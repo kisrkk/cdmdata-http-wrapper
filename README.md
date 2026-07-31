@@ -1,24 +1,50 @@
 # CDM Data HTTP MCP Wrapper
 
-Minimal stdio [MCP](https://modelcontextprotocol.io) server for the CDM Data HTTP API (`dbs5.cplservice.com`).
+Minimal stdio [MCP](https://modelcontextprotocol.io) server for the CDM Data HTTP API. Covers **two separate
+systems** that happen to share the same wrapper:
+
+| System | Host | Query key | Tool prefix |
+|---|---|---|---|
+| Current | `dbs5.cplservice.com` | `device_id` | `cdmdata_*` |
+| Legacy | `dbs7.cplservice.com` | `cust_id` | `cdmdata_legacy_*` |
+
+AK/SK for the two systems are **not interchangeable** — each needs its own env vars (see below).
 
 Zero npm dependencies — a single `server.js` using Node 20+ built-in `fetch`.
 
 ## Tools
+
+Current (dbs5, `device_id`):
 
 | Tool | Description | Auth |
 |------|-------------|------|
 | `cdmdata_getdata` | Raw CDM kit data | AK/SK |
 | `cdmdata_getdatahourly` | Hourly aggregated data | AK/SK |
 | `cdmdata_getdatadaily` | Daily aggregated data | AK/SK |
-| `cdmdata_on_off_command` | Send meter on/off command | AK/SK |
 | `cdmdata_apikey_create` / `list` / `get` / `usage` / `rename` / `update` / `revoke` / `delete` | API key management | Admin token |
+
+Legacy (dbs7, `cust_id`) — see [`(legacy)cdmdata-public-api.md`](../(legacy)cdmdata-public-api.md):
+
+| Tool | Description | Auth |
+|------|-------------|------|
+| `cdmdata_legacy_getdata` | Raw electric data | Legacy AK/SK |
+| `cdmdata_legacy_getdata_hourly` | Hourly electric data | Legacy AK/SK |
+| `cdmdata_legacy_getdata_daily` | Daily electric data | Legacy AK/SK |
+| `cdmdata_legacy_getdata_water` | Raw water (m³) data | Legacy AK/SK |
+| `cdmdata_legacy_getdata_water_hourly` | Hourly water data | Legacy AK/SK |
+| `cdmdata_legacy_getdata_water_daily` | Daily water data | Legacy AK/SK |
+| `cdmdata_legacy_onoff_status` | Read remote-cutoff meter on/off status | Legacy AK/SK |
+| `cdmdata_legacy_onoff_command` | Send on/off command to a remote-cutoff meter | Legacy AK/SK |
+
+Legacy tools do not have API key management — those keys are issued separately by the legacy system's web
+master, not through this wrapper's admin tools.
 
 ## Requirements
 
 - Node.js 20+
-- CDM Data access key / secret key (data tools)
-- Admin token (only for API key management tools)
+- CDM Data access key / secret key — dbs5 (`CDMDATA_ACCESS_KEY`/`CDMDATA_SECRET_KEY`), dbs7 legacy
+  (`CDMDATA_LEGACY_ACCESS_KEY`/`CDMDATA_LEGACY_SECRET_KEY`), or both, depending which tools you need
+- Admin token (only for dbs5 API key management tools)
 
 ## Install from GitHub
 
@@ -49,7 +75,9 @@ claude mcp add -s user cdmdata `
   -- node "$PWD\server.js"
 ```
 
-Add `-e CDMDATA_ADMIN_TOKEN=...` if you need the API key management tools.
+Add `-e CDMDATA_ADMIN_TOKEN=...` if you need the API key management tools. Add
+`-e CDMDATA_LEGACY_ACCESS_KEY=AK... -e CDMDATA_LEGACY_SECRET_KEY=SK...` (and optionally
+`-e CDMDATA_LEGACY_BASE_URL=https://dbs7.cplservice.com`) if you also need the `cdmdata_legacy_*` tools.
 
 Verify:
 
@@ -59,24 +87,7 @@ claude mcp get cdmdata
 
 `-s user` makes the server available in all your projects. Use `-s project` to scope it to one repo instead.
 
-### 2. Register the MCP server (Codex)
-
-Add this server to your Codex config file:
-
-```toml
-# ~/.codex/config.toml
-[mcp_servers.cdmdata]
-command = "node"
-args = ["/absolute/path/to/cdmdata-http-wrapper/server.js"]
-
-[mcp_servers.cdmdata.env]
-CDMDATA_BASE_URL = "https://dbs5.cplservice.com"
-CDMDATA_ACCESS_KEY = "AK..."
-CDMDATA_SECRET_KEY = "SK..."
-```
-Use an absolute path for `server.js`, then restart Codex so it reloads MCP servers.
-
-### 3. Install the Agent Skill (Claude Code)
+### 2. Install the Agent Skill (Claude Code)
 
 The skill teaches Claude how to use the tools (parameters, response shape, pitfalls).
 
@@ -94,7 +105,8 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills\cdmdata" | 
 Copy-Item skills\cdmdata\SKILL.md "$env:USERPROFILE\.claude\skills\cdmdata\"
 ```
 
-Restart Claude Code, then ask e.g. *"อ่านข้อมูลล่าสุดของ device 0004236908"* — the `cdmdata` skill and tools load automatically.
+Restart Claude Code, then ask e.g. *"อ่านข้อมูลล่าสุดของ device 0004236908"* (dbs5) or
+*"อ่านข้อมูลไฟฟ้าล่าสุดของ cust_id 270000005"* (legacy dbs7) — the `cdmdata` skill and tools load automatically.
 
 ### Other MCP clients
 
@@ -109,7 +121,9 @@ Any stdio MCP client works. Generic config:
       "env": {
         "CDMDATA_BASE_URL": "https://dbs5.cplservice.com",
         "CDMDATA_ACCESS_KEY": "AK...",
-        "CDMDATA_SECRET_KEY": "SK..."
+        "CDMDATA_SECRET_KEY": "SK...",
+        "CDMDATA_LEGACY_ACCESS_KEY": "AK...",
+        "CDMDATA_LEGACY_SECRET_KEY": "SK..."
       }
     }
   }
@@ -121,9 +135,12 @@ Any stdio MCP client works. Generic config:
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `CDMDATA_BASE_URL` | no | Default `https://dbs5.cplservice.com` (alt: `https://dbs5.cplservice.net`) |
-| `CDMDATA_ACCESS_KEY` | data tools | `AK...` access key |
-| `CDMDATA_SECRET_KEY` | data tools | `SK...` secret key |
-| `CDMDATA_ADMIN_TOKEN` | admin tools | Bearer token for API key management |
+| `CDMDATA_ACCESS_KEY` | `cdmdata_*` tools | `AK...` access key (dbs5) |
+| `CDMDATA_SECRET_KEY` | `cdmdata_*` tools | `SK...` secret key (dbs5) |
+| `CDMDATA_ADMIN_TOKEN` | admin tools | Bearer token for dbs5 API key management |
+| `CDMDATA_LEGACY_BASE_URL` | no | Default `https://dbs7.cplservice.com` |
+| `CDMDATA_LEGACY_ACCESS_KEY` | `cdmdata_legacy_*` tools | `AK...` access key (dbs7, separate from the dbs5 key) |
+| `CDMDATA_LEGACY_SECRET_KEY` | `cdmdata_legacy_*` tools | `SK...` secret key (dbs7, separate from the dbs5 key) |
 
 ## Usage examples
 
@@ -145,16 +162,16 @@ Create a restricted API key (admin):
 { "name": "customer billing integration", "allowed_devices": ["0004236908"] }
 ```
 
-Create an all-device API key (admin):
+Legacy (dbs7) — daily electric data for a `cust_id`:
 
 ```json
-{ "name": "operations integration", "allowed_devices": ["*"] }
+{ "cust_id": "270000005", "from": "2026-07-01", "to": "2026-07-31", "limit": 100 }
 ```
 
-Send an on/off command:
+Legacy on/off command for one meter under a `cust_id`:
 
 ```json
-{ "device_id": "0004236908", "meter_id": "01", "command": "on" }
+{ "cust_id": "270000005", "meter_address": "NS8888666796", "command": "off" }
 ```
 
 ## Smoke test
@@ -165,9 +182,17 @@ CDMDATA_ACCESS_KEY=AK... CDMDATA_SECRET_KEY=SK... node server.js <<'EOF'
 EOF
 ```
 
+Legacy:
+
+```bash
+CDMDATA_LEGACY_ACCESS_KEY=AK... CDMDATA_LEGACY_SECRET_KEY=SK... node server.js <<'EOF'
+{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"cdmdata_legacy_getdata_daily","arguments":{"cust_id":"270000005","limit":1}}}
+EOF
+```
+
 ## Security notes
 
 - Never commit real keys. Keys live only in your MCP client config / env.
 - `secret_key` is returned once at key creation — it cannot be retrieved again.
 - Prefer `cdmdata_apikey_revoke` over `delete`; revoked keys fail with `403 Invalid API key`.
-- Restrict customer keys with explicit `allowed_devices` lists.
+- Restrict customer keys with `allowed_devices`.

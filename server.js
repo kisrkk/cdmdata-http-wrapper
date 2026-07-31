@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 
 const DEFAULT_BASE_URL = "https://dbs5.cplservice.com";
+const DEFAULT_LEGACY_BASE_URL = "https://dbs7.cplservice.com";
 
 const config = {
   baseUrl: (process.env.CDMDATA_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, ""),
   accessKey: process.env.CDMDATA_ACCESS_KEY || "",
   secretKey: process.env.CDMDATA_SECRET_KEY || "",
   adminToken: process.env.CDMDATA_ADMIN_TOKEN || "",
+  legacyBaseUrl: (process.env.CDMDATA_LEGACY_BASE_URL || DEFAULT_LEGACY_BASE_URL).replace(/\/+$/, ""),
+  legacyAccessKey: process.env.CDMDATA_LEGACY_ACCESS_KEY || "",
+  legacySecretKey: process.env.CDMDATA_LEGACY_SECRET_KEY || "",
 };
 
 const tools = [
@@ -26,13 +30,49 @@ const tools = [
     inputSchema: dataReadSchema(),
   },
   {
-    name: "cdmdata_on_off_command",
-    description: "Send an on/off command to a CDM kit meter via /cdmdata/v1/on-off-command using AK/SK.",
+    name: "cdmdata_legacy_getdata",
+    description: "[LEGACY dbs7] Read raw electric data from /cdmdata/v1/getdata using cust_id + AK/SK. Different system from dbs5 tools above — do not mix device_id and cust_id.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_getdata_hourly",
+    description: "[LEGACY dbs7] Read hourly electric data from /cdmdata/v1/electric1hour using cust_id + AK/SK.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_getdata_daily",
+    description: "[LEGACY dbs7] Read daily electric data from /cdmdata/v1/getdatadaily using cust_id + AK/SK.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_getdata_water",
+    description: "[LEGACY dbs7] Read raw water (m3) data from /cdmdata/v1/getdata_water using cust_id + AK/SK.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_getdata_water_hourly",
+    description: "[LEGACY dbs7] Read hourly water data from /cdmdata/v1/getdata1hour_water using cust_id + AK/SK.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_getdata_water_daily",
+    description: "[LEGACY dbs7] Read daily water data from /cdmdata/v1/getdatadaily_water using cust_id + AK/SK.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_onoff_status",
+    description: "[LEGACY dbs7] Read remote-cutoff meter on/off status (feedback) from GET /cdmdata/v1/on-off-command using cust_id + AK/SK.",
+    inputSchema: legacyDataReadSchema(),
+  },
+  {
+    name: "cdmdata_legacy_onoff_command",
+    description: "[LEGACY dbs7] Send an on/off command to a remote-cutoff meter via POST /cdmdata/v1/on-off-command using cust_id + AK/SK. Omit meter_address/meter_id to command every meter under cust_id.",
     inputSchema: objectSchema({
-      device_id: { type: "string", description: "Required CDM kit device_id." },
-      meter_id: { type: "string", description: "Required meter id, for example 01." },
-      command: { type: "string", enum: ["on", "off"], description: "Command to send." },
-    }, ["device_id", "meter_id", "command"]),
+      cust_id: { type: "string", description: "Required legacy customer id." },
+      command: { type: "string", enum: ["on", "off"] },
+      meter_address: { type: "string", description: "Optional, targets one meter under cust_id." },
+      meter_id: { type: "string", description: "Optional, targets one meter under cust_id." },
+    }, ["cust_id", "command"]),
   },
   {
     name: "cdmdata_apikey_create",
@@ -42,7 +82,7 @@ const tools = [
       allowed_devices: {
         type: "array",
         items: { type: "string" },
-        description: "Allowed device list. Empty or omitted denies all devices. Use [\"*\"] to allow all devices.",
+        description: "Optional allowed device list. Empty or omitted means all devices.",
       },
     }),
   },
@@ -70,7 +110,7 @@ const tools = [
       from: { type: "string", description: "Optional occurred_at lower bound." },
       to: { type: "string", description: "Optional occurred_at upper bound." },
       device_id: { type: "string" },
-      function_name: { type: "string", enum: ["getdata", "getdatahourly", "getdatadaily", "on-off-command"] },
+      function_name: { type: "string", enum: ["getdata", "getdatahourly", "getdatadaily"] },
       collection_name: { type: "string" },
       limit: { type: "integer", minimum: 1, maximum: 500 },
     }, ["id"]),
@@ -89,11 +129,7 @@ const tools = [
     inputSchema: objectSchema({
       id: { type: "string" },
       name: { type: "string" },
-      allowed_devices: {
-        type: "array",
-        items: { type: "string" },
-        description: "Empty array denies all devices. Use [\"*\"] to allow all devices.",
-      },
+      allowed_devices: { type: "array", items: { type: "string" } },
       is_active: { type: "boolean" },
     }, ["id"]),
   },
@@ -145,9 +181,36 @@ function dataReadSchema() {
   }, ["device_id"]);
 }
 
+function legacyDataReadSchema() {
+  return objectSchema({
+    cust_id: { type: "string", description: "Required legacy customer id (electric/water account, not device_id)." },
+    from_time: { type: "string", description: "Optional tb_datetime lower bound." },
+    to_time: { type: "string", description: "Optional tb_datetime upper bound." },
+    from: { type: "string", description: "Optional tb_date lower bound." },
+    to: { type: "string", description: "Optional tb_date upper bound." },
+    page: { type: "integer", minimum: 1 },
+    limit: { type: "integer", minimum: 1, maximum: 1000 },
+    order: { type: "string", description: "field,asc or field,desc." },
+    filter: {
+      oneOf: [
+        { type: "string" },
+        { type: "array", items: { type: "string" } },
+      ],
+      description: "field,op,value — repeatable, combined with cust_id via AND.",
+    },
+    satisfy: { type: "string", enum: ["any"], description: "Combine extra filters with OR instead of AND." },
+  }, ["cust_id"]);
+}
+
 function assertAkSk() {
   if (!config.accessKey || !config.secretKey) {
     throw new Error("CDMDATA_ACCESS_KEY and CDMDATA_SECRET_KEY are required for data tools.");
+  }
+}
+
+function assertLegacyAkSk() {
+  if (!config.legacyAccessKey || !config.legacySecretKey) {
+    throw new Error("CDMDATA_LEGACY_ACCESS_KEY and CDMDATA_LEGACY_SECRET_KEY are required for legacy (dbs7) data tools.");
   }
 }
 
@@ -157,8 +220,8 @@ function assertAdminToken() {
   }
 }
 
-function buildUrl(path, params = {}) {
-  const url = new URL(`${config.baseUrl}${path}`);
+function buildUrl(baseUrl, path, params = {}) {
+  const url = new URL(`${baseUrl}${path}`);
 
   Object.entries(params).forEach(([key, value]) => {
     if (value === undefined || value === null || value === "") {
@@ -177,8 +240,8 @@ function buildUrl(path, params = {}) {
 }
 
 async function request(method, path, options = {}) {
-  const { query, body, headers } = options;
-  const response = await fetch(buildUrl(path, query), {
+  const { query, body, headers, baseUrl = config.baseUrl } = options;
+  const response = await fetch(buildUrl(baseUrl, path, query), {
     method,
     headers: {
       ...(body ? { "content-type": "application/json" } : {}),
@@ -209,6 +272,14 @@ function dataHeaders() {
   };
 }
 
+function legacyDataHeaders() {
+  assertLegacyAkSk();
+  return {
+    "x-api-access-key": config.legacyAccessKey,
+    "x-api-secret-key": config.legacySecretKey,
+  };
+}
+
 function adminHeaders() {
   assertAdminToken();
   return {
@@ -224,8 +295,22 @@ async function callTool(name, args) {
       return request("GET", "/cdmdata/v1/getdatahourly", { query: args, headers: dataHeaders() });
     case "cdmdata_getdatadaily":
       return request("GET", "/cdmdata/v1/getdatadaily", { query: args, headers: dataHeaders() });
-    case "cdmdata_on_off_command":
-      return request("POST", "/cdmdata/v1/on-off-command", { body: args, headers: dataHeaders() });
+    case "cdmdata_legacy_getdata":
+      return request("GET", "/cdmdata/v1/getdata", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_getdata_hourly":
+      return request("GET", "/cdmdata/v1/electric1hour", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_getdata_daily":
+      return request("GET", "/cdmdata/v1/getdatadaily", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_getdata_water":
+      return request("GET", "/cdmdata/v1/getdata_water", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_getdata_water_hourly":
+      return request("GET", "/cdmdata/v1/getdata1hour_water", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_getdata_water_daily":
+      return request("GET", "/cdmdata/v1/getdatadaily_water", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_onoff_status":
+      return request("GET", "/cdmdata/v1/on-off-command", { query: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
+    case "cdmdata_legacy_onoff_command":
+      return request("POST", "/cdmdata/v1/on-off-command", { body: args, headers: legacyDataHeaders(), baseUrl: config.legacyBaseUrl });
     case "cdmdata_apikey_create":
       return request("POST", "/cdmdata/v1/api-keys", { body: args, headers: adminHeaders() });
     case "cdmdata_apikey_list":
