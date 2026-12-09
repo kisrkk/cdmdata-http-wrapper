@@ -12,6 +12,9 @@ AK/SK for the two systems are **not interchangeable** — each needs its own env
 
 Zero npm dependencies — a single `server.js` using Node 20+ built-in `fetch`.
 
+> **Quick setup with a coding agent:** hand it [`get-started.md`](get-started.md) — e.g. *"Set up CDM Data. Fetch
+> https://raw.githubusercontent.com/kisrkk/cdmdata-http-wrapper/main/get-started.md and follow it."*
+
 ## Tools
 
 Current (dbs5, `device_id`):
@@ -23,7 +26,7 @@ Current (dbs5, `device_id`):
 | `cdmdata_getdatadaily` | Daily aggregated data | AK/SK |
 | `cdmdata_apikey_create` / `list` / `get` / `usage` / `rename` / `update` / `revoke` / `delete` | API key management | Admin token |
 
-Legacy (dbs7, `cust_id`) — see [`(legacy)cdmdata-public-api.md`](../(legacy)cdmdata-public-api.md):
+Legacy (dbs7, `cust_id`):
 
 | Tool | Description | Auth |
 |------|-------------|------|

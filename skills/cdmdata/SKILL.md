@@ -38,6 +38,7 @@ On/off (remote-cutoff meters): `cdmdata_legacy_onoff_status` (read), `cdmdata_le
 - Date filters: `from`/`to` filter `tb_date`; `from_time`/`to_time` filter `tb_datetime`.
 - `filter=field,op,value` for extra filtering (repeatable, ANDed with `cust_id`); `satisfy: "any"` ORs the extra filters together.
 - No `transform`/`column`/`format`/`download` support here — unlike dbs5, this system doesn't have those params.
+- `cdmdata_legacy_onoff_command` switches real power — always confirm the exact `cust_id`, meter and `on`/`off` with the user before calling it.
 - `cdmdata_legacy_onoff_command` needs `command` (`on`/`off`); `meter_address`/`meter_id` are optional — omit both to command every meter under `cust_id`. Writes go to `status_on_off` immediately; `status_feedback_on_off` in the read response is what the meter reports back on its own.
 - Electric raw response has one row per `cust_id` with up to ~256 numbered columns (`tb_kWh1`/`tb_status1` … `tb_kWh256`/`tb_status256`), not one row per meter.
 

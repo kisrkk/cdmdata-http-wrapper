@@ -149,6 +149,27 @@ const tools = [
   },
 ];
 
+// MCP tool annotations (spec 2025-03-26+): clients use these to decide what needs user confirmation.
+const WRITE_TOOLS = new Set([
+  "cdmdata_legacy_onoff_command",
+  "cdmdata_apikey_create",
+  "cdmdata_apikey_rename",
+  "cdmdata_apikey_update",
+  "cdmdata_apikey_revoke",
+  "cdmdata_apikey_delete",
+]);
+const DESTRUCTIVE_TOOLS = new Set(["cdmdata_legacy_onoff_command", "cdmdata_apikey_revoke", "cdmdata_apikey_delete"]);
+
+for (const tool of tools) {
+  const write = WRITE_TOOLS.has(tool.name);
+  tool.annotations = {
+    readOnlyHint: !write,
+    destructiveHint: DESTRUCTIVE_TOOLS.has(tool.name),
+    idempotentHint: !write,
+    openWorldHint: true,
+  };
+}
+
 function objectSchema(properties, required = []) {
   return {
     type: "object",
@@ -342,6 +363,13 @@ async function callTool(name, args) {
   }
 }
 
+// Newest first. We echo the client's version when we know it, else offer our newest (spec negotiation rule).
+const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+function rpcError(code, message) {
+  return Object.assign(new Error(message), { code });
+}
+
 function send(id, result, error) {
   const message = {
     jsonrpc: "2.0",
@@ -350,7 +378,7 @@ function send(id, result, error) {
 
   if (error) {
     message.error = {
-      code: -32000,
+      code: error.code ?? -32603,
       message: error.message || String(error),
     };
   } else {
@@ -362,16 +390,21 @@ function send(id, result, error) {
 
 async function handle(message) {
   if (message.method === "initialize") {
+    const requested = message.params?.protocolVersion;
     return {
-      protocolVersion: "2024-11-05",
+      protocolVersion: PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0],
       capabilities: {
         tools: {},
       },
       serverInfo: {
         name: "cdmdata-http-wrapper",
-        version: "1.0.0",
+        version: "1.1.0",
       },
     };
+  }
+
+  if (message.method === "ping") {
+    return {};
   }
 
   if (message.method === "tools/list") {
@@ -379,22 +412,24 @@ async function handle(message) {
   }
 
   if (message.method === "tools/call") {
-    const result = await callTool(message.params.name, message.params.arguments || {});
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify(result, null, 2),
-        },
-      ],
-    };
+    const { name, arguments: args = {} } = message.params || {};
+    if (!tools.some((tool) => tool.name === name)) {
+      throw rpcError(-32602, `Unknown tool: ${name}`);
+    }
+    // Tool failures (HTTP errors, missing keys) go back as isError results so the model can read and react to them.
+    try {
+      const result = await callTool(name, args);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    } catch (error) {
+      return { content: [{ type: "text", text: error.message || String(error) }], isError: true };
+    }
   }
 
-  if (message.method === "notifications/initialized") {
+  if (message.method?.startsWith("notifications/")) {
     return undefined;
   }
 
-  throw new Error(`Unsupported method: ${message.method}`);
+  throw rpcError(-32601, `Method not found: ${message.method}`);
 }
 
 let buffer = "";
@@ -416,7 +451,7 @@ process.stdin.on("data", (chunk) => {
     try {
       message = JSON.parse(line);
     } catch (error) {
-      send(null, null, error);
+      send(null, null, rpcError(-32700, `Parse error: ${error.message}`));
       continue;
     }
 
